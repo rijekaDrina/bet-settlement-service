@@ -53,12 +53,17 @@ services:
     depends_on:
       broker:
         condition: service_healthy
+    # mqadmin can exit with 0 after a failure, so its success line is checked too.
     command:
-      - sh
+      - bash
+      - -o
+      - pipefail
       - -ec
       - |
-        sh mqadmin updateTopic -n namesrv:9876 -c DefaultCluster -t bet-settlements
-        sh mqadmin updateSubGroup -n namesrv:9876 -c DefaultCluster -g bet-settlement-workers
+        sh mqadmin updateTopic -n namesrv:9876 -c DefaultCluster -t bet-settlements |
+          tee /dev/stderr | grep -Ex 'create topic to .+ success\.' >/dev/null
+        sh mqadmin updateSubGroup -n namesrv:9876 -c DefaultCluster -g bet-settlement-workers |
+          tee /dev/stderr | grep -Ex 'create subscription group to .+ success\.' >/dev/null
 
   # In local proxy mode the broker advertises its container IP to host clients.
   proxy:
@@ -87,6 +92,7 @@ services:
       APP_ROCKETMQ_ENDPOINTS: proxy:8081
     healthcheck:
       test: ["CMD", "bash", "-c", ": >/dev/tcp/localhost/8080"]
+      start_period: 60s
       interval: 5s
       timeout: 3s
       retries: 12
