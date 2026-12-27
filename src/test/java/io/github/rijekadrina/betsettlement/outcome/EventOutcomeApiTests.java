@@ -30,6 +30,7 @@ import static org.mockito.Mockito.when;
 import static org.skyscreamer.jsonassert.JSONAssert.assertEquals;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @SpringBootTest(properties = "app.kafka.ack-timeout=100ms")
@@ -92,7 +93,10 @@ class EventOutcomeApiTests {
 	})
 	void rejectsInvalidOutcomesBeforePublishing(String body) throws Exception {
 		mvc.perform(post("/event-outcomes").contentType(MediaType.APPLICATION_JSON).content(body))
-				.andExpect(status().isBadRequest());
+				.andExpect(status().isBadRequest())
+				.andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+				.andExpect(jsonPath("$.status").value(400))
+				.andExpect(jsonPath("$.detail").isNotEmpty());
 		verifyNoInteractions(kafka);
 	}
 
@@ -145,6 +149,8 @@ class EventOutcomeApiTests {
 	private void assertUnavailable() throws Exception {
 		mvc.perform(post("/event-outcomes").contentType(MediaType.APPLICATION_JSON).content(OUTCOME))
 				.andExpect(status().isServiceUnavailable())
-				.andExpect(content().string(""));
+				.andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+				.andExpect(jsonPath("$.status").value(503))
+				.andExpect(jsonPath("$.detail").value("Kafka publication was not confirmed. The outcome may still be delivered."));
 	}
 }

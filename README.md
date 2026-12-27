@@ -33,6 +33,8 @@ Invoke-WebRequest -UseBasicParsing -Method Post -Uri http://localhost:8080/event
 - `400 Bad Request`: malformed JSON or invalid fields. All three fields are required. `eventId` and `eventWinnerId` must be 1 to 128 characters long and contain only ASCII letters, digits, `_` and `-`. `eventName` must be nonblank, at most 256 characters long, and may contain Unicode.
 - `503 Service Unavailable`: publication was not confirmed. A timeout does not rule out delivery, so retrying can publish a duplicate.
 
+The API returns `application/problem+json` for these `400` and `503` responses. The `detail` field describes the problem.
+
 ## Check settlement
 
 Refresh [GET /bets](http://localhost:8080/bets) after a few seconds. For the example above, expect:
