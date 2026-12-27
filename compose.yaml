@@ -18,7 +18,7 @@ services:
       start_period: 30s
       start_interval: 5s
       interval: 30s
-      timeout: 10s
+      timeout: 30s
       retries: 3
 
   namesrv:
@@ -45,8 +45,20 @@ services:
       start_period: 45s
       start_interval: 5s
       interval: 30s
-      timeout: 10s
+      timeout: 30s
       retries: 3
+
+  rocketmq-init:
+    image: apache/rocketmq:5.5.0
+    depends_on:
+      broker:
+        condition: service_healthy
+    command:
+      - sh
+      - -ec
+      - |
+        sh mqadmin updateTopic -n namesrv:9876 -c DefaultCluster -t bet-settlements
+        sh mqadmin updateSubGroup -n namesrv:9876 -c DefaultCluster -g bet-settlement-workers
 
   # In local proxy mode the broker advertises its container IP to host clients.
   proxy:
@@ -57,8 +69,8 @@ services:
     ports:
       - "127.0.0.1:8081:8081"
     depends_on:
-      broker:
-        condition: service_healthy
+      rocketmq-init:
+        condition: service_completed_successfully
     healthcheck:
       test: ["CMD", "bash", "-c", ": >/dev/tcp/localhost/8081"]
       interval: 5s

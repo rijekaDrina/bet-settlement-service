@@ -10,6 +10,11 @@ spring:
       ddl-auto: create-drop
   kafka:
     bootstrap-servers: localhost:9092
+    consumer:
+      auto-offset-reset: earliest
+      enable-auto-commit: false
+    listener:
+      ack-mode: record
     producer:
       acks: all
       properties:

@@ -1,6 +1,6 @@
 # Bet Settlement Service
 
-The service validates sports event outcomes and publishes them to Kafka. Bet matching and settlement are not implemented yet.
+The service publishes sports results to Kafka (`event-outcomes`). A Kafka listener finds pending match-winner bets for the event and sends one command per bet to RocketMQ (`bet-settlements`). A RocketMQ consumer compares each selection with the winner and updates the bet in H2.
 
 ## Run with Docker
 
@@ -11,7 +11,9 @@ docker compose up --build -d --wait
 docker compose ps
 ```
 
-The application listens on `localhost:8080`, Kafka on `localhost:9092` and the RocketMQ gRPC proxy on `localhost:8081`. Stop the stack and remove its local data with `docker compose down -v`.
+The application listens on `localhost:8080`, Kafka on `localhost:9092` and the RocketMQ gRPC proxy on `localhost:8081`. The `rocketmq-init` container creates the topic and consumer group, then exits with code 0.
+
+Open [GET /bets](http://localhost:8080/bets) to see the four initial bets. All start as `PENDING`.
 
 ## Publish an outcome
 
@@ -28,10 +30,25 @@ Invoke-WebRequest -UseBasicParsing -Method Post -Uri http://localhost:8080/event
 ```
 
 - `202 Accepted`: Kafka acknowledged the JSON record on `event-outcomes`, keyed by `eventId`. This does not mean any bets have been settled.
-- `400 Bad Request`: malformed JSON or invalid fields. All three fields are required. `eventId` and `eventWinnerId` must be 1 to 128 characters long and contain only ASCII letters, digits, `_` and `-`. `eventName` must be nonblank, at most 256 characters long, and may contain Unicode. The ID format is a design choice of this API, not an assignment requirement.
+- `400 Bad Request`: malformed JSON or invalid fields. All three fields are required. `eventId` and `eventWinnerId` must be 1 to 128 characters long and contain only ASCII letters, digits, `_` and `-`. `eventName` must be nonblank, at most 256 characters long, and may contain Unicode.
 - `503 Service Unavailable`: publication was not confirmed. A timeout does not rule out delivery, so retrying can publish a duplicate.
 
-To inspect records from the beginning of the topic, run the following command and stop it with Ctrl+C:
+## Check settlement
+
+Refresh [GET /bets](http://localhost:8080/bets) after a few seconds. For the example above, expect:
+
+| Bet | Event | Market | Selection | Status |
+| --- | --- | --- | --- | --- |
+| B1 | E1 | MATCH_WINNER | REAL | WON |
+| B2 | E1 | MATCH_WINNER | BARCA | LOST |
+| B3 | E2 | MATCH_WINNER | ARSENAL | PENDING |
+| B4 | E1 | MOST_CORNERS | BARCA | PENDING |
+
+B3 belongs to another event. A match result cannot determine who won the most corners, so B4 stays pending. The service records wins and losses, not payouts.
+
+The demo assumes one final result per event. A conditional database update prevents a second delivery from changing a settled bet. Conflicting results and corrections are not supported. H2 resets when the app stops, but broker data can outlive it. To start fresh, run `docker compose down -v` before starting the stack again.
+
+To inspect Kafka records from the beginning of the topic, run the following command and stop it with Ctrl+C:
 
 ```sh
 docker compose exec kafka /opt/kafka/bin/kafka-console-consumer.sh --bootstrap-server kafka:29092 --topic event-outcomes --from-beginning --formatter-property print.key=true
@@ -50,4 +67,4 @@ In PowerShell, use `.\mvnw.cmd` instead of `./mvnw`. To inspect H2 locally, pass
 
 ## Build and test
 
-Run `./mvnw verify` (PowerShell: `.\mvnw.cmd verify`) with JDK 25. The tests check the H2 connection and exercise the HTTP API with a mocked Kafka client. They do not require Docker.
+Run `./mvnw verify` (PowerShell: `.\mvnw.cmd verify`) with JDK 25. The tests use H2 and exercise the HTTP API, both message handlers and concurrent settlement without running brokers. Docker is not required for the tests.
