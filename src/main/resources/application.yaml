@@ -1,0 +1,11 @@
+spring:
+  application:
+    name: bet-settlement-service
+  datasource:
+    url: jdbc:h2:mem:bets
+  jpa:
+    open-in-view: false
+  kafka:
+    bootstrap-servers: localhost:9092
+server:
+  address: 127.0.0.1

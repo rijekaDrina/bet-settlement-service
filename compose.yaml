@@ -1,0 +1,85 @@
+services:
+  kafka:
+    image: apache/kafka:4.4.0
+    ports:
+      - "127.0.0.1:9092:9092"
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: INTERNAL://:29092,HOST://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka:29092,HOST://localhost:9092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: INTERNAL:PLAINTEXT,HOST:PLAINTEXT,CONTROLLER:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+    healthcheck:
+      test: ["CMD", "/opt/kafka/bin/kafka-topics.sh", "--bootstrap-server", "kafka:29092", "--list"]
+      start_period: 30s
+      start_interval: 5s
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  namesrv:
+    image: apache/rocketmq:5.5.0
+    command: nameserver
+    environment:
+      HEAP_OPTS: -Xms128m -Xmx256m
+    healthcheck:
+      test: ["CMD", "bash", "-c", ": >/dev/tcp/localhost/9876"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  broker:
+    image: apache/rocketmq:5.5.0
+    command: broker -n namesrv:9876
+    environment:
+      HEAP_OPTS: -Xms256m -Xmx512m -XX:MaxDirectMemorySize=256m
+    depends_on:
+      namesrv:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "sh mqadmin clusterList -n namesrv:9876 | grep -q '^DefaultCluster '"]
+      start_period: 45s
+      start_interval: 5s
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  # In local proxy mode the broker advertises its container IP to host clients.
+  proxy:
+    image: apache/rocketmq:5.5.0
+    command: sh mqproxy -n namesrv:9876
+    environment:
+      HEAP_OPTS: -Xms128m -Xmx384m -XX:MaxDirectMemorySize=256m
+    ports:
+      - "127.0.0.1:8081:8081"
+    depends_on:
+      broker:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "bash", "-c", ": >/dev/tcp/localhost/8081"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  app:
+    build: .
+    ports:
+      - "127.0.0.1:8080:8080"
+    environment:
+      SERVER_ADDRESS: 0.0.0.0
+      SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      APP_ROCKETMQ_ENDPOINTS: proxy:8081
+    healthcheck:
+      test: ["CMD", "bash", "-c", ": >/dev/tcp/localhost/8080"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    depends_on:
+      kafka:
+        condition: service_healthy
+      proxy:
+        condition: service_healthy
