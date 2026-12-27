@@ -79,9 +79,15 @@ class EventOutcomeApiTests {
 
 	@ParameterizedTest
 	@ValueSource(strings = {
-			"{\"eventName\":\"Final\",\"eventWinnerId\":\"REAL\"}",
-			"{\"eventId\":\"E1\",\"eventName\":\"  \",\"eventWinnerId\":\"REAL\"}",
-			"{\"eventId\":\"E1\",\"eventName\":\"Final\",\"eventWinnerId\":null}",
+			"""
+			{"eventName":"Final","eventWinnerId":"REAL"}
+			""",
+			"""
+			{"eventId":"E1","eventName":"  ","eventWinnerId":"REAL"}
+			""",
+			"""
+			{"eventId":"E1","eventName":"Final","eventWinnerId":null}
+			""",
 			"{"
 	})
 	void rejectsInvalidOutcomesBeforePublishing(String body) throws Exception {
