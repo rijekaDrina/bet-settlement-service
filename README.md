@@ -69,4 +69,8 @@ In PowerShell, use `.\mvnw.cmd` instead of `./mvnw`. To inspect H2 locally, pass
 
 ## Build and test
 
-Run `./mvnw verify` (PowerShell: `.\mvnw.cmd verify`) with JDK 25. The tests use H2 and exercise the HTTP API, both message handlers and concurrent settlement without running brokers. Docker is not required for the tests.
+Run `./mvnw verify` (PowerShell: `.\mvnw.cmd verify`) with JDK 25. These tests cover the HTTP API, message handling, retries and concurrent settlement without Docker.
+
+To run the end-to-end test used in CI, free ports 8080, 8081 and 9092 and run `./mvnw -Dtest=SettlementIT test` (PowerShell: `.\mvnw.cmd -Dtest=SettlementIT test`). It builds and starts a separate Compose stack, publishes the example outcome once, checks all four bets via `GET /bets` and removes the stack.
+
+If the test is interrupted, run `docker compose ls -a` to find its `settlement-it-...` project. From the repository root, run `docker compose -p <project> down -v --rmi local` with that exact project name.

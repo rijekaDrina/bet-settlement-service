@@ -22,4 +22,5 @@ jobs:
           java-version: '25'
           cache: maven
       - run: ./mvnw -B -ntp verify
-      - run: docker compose build app
+      - name: Verify settlement with Kafka and RocketMQ
+        run: ./mvnw -B -ntp -Dtest=SettlementIT test
