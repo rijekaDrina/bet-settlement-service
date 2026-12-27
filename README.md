@@ -44,9 +44,11 @@ Refresh [GET /bets](http://localhost:8080/bets) after a few seconds. For the exa
 | B3 | E2 | MATCH_WINNER | ARSENAL | PENDING |
 | B4 | E1 | MOST_CORNERS | BARCA | PENDING |
 
-B3 belongs to another event. A match result cannot determine who won the most corners, so B4 stays pending. The service records wins and losses, not payouts.
+`selectedWinnerId` is the player's pick; `eventWinnerId` is the actual winner of the event. B3 belongs to another event. A match result cannot determine who won the most corners, so B4 stays pending. The service records wins and losses, not payouts.
 
 The demo assumes one final result per event. A conditional database update prevents a second delivery from changing a settled bet. Conflicting results and corrections are not supported. H2 resets when the app stops, but broker data can outlive it. To start fresh, run `docker compose down -v` before starting the stack again.
+
+If a command cannot be published to RocketMQ, the Kafka listener keeps retrying the outcome, with a 2-second pause between attempts, and does not commit its offset. Later outcomes in the same partition wait, and a retry can send duplicate commands. Invalid records are logged and skipped. Other unexpected errors are skipped after a limited number of retries, so delivery is not guaranteed in every case.
 
 To inspect Kafka records from the beginning of the topic, run the following command and stop it with Ctrl+C:
 

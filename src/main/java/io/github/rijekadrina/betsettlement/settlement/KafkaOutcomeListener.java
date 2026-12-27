@@ -1,5 +1,7 @@
 package io.github.rijekadrina.betsettlement.settlement;
 
+import java.util.Set;
+
 import jakarta.validation.ConstraintViolationException;
 import jakarta.validation.Validator;
 import org.springframework.kafka.annotation.KafkaListener;
@@ -25,6 +27,9 @@ class KafkaOutcomeListener {
 	@KafkaListener(topics = "event-outcomes", groupId = "bet-settlement-trigger")
 	void onOutcome(String payload) {
 		var outcome = json.readValue(payload, EventOutcome.class);
+		if (outcome == null) {
+			throw new ConstraintViolationException("Outcome must not be null", Set.of());
+		}
 		var violations = validator.validate(outcome);
 		if (!violations.isEmpty()) {
 			throw new ConstraintViolationException(violations);
