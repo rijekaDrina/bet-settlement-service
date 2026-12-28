@@ -15,7 +15,7 @@ class BetController {
 	}
 
 	@GetMapping("/bets")
-	List<Bet> bets() {
-		return bets.findAllByOrderById();
+	List<BetResponse> bets() {
+		return bets.findAllByOrderById().stream().map(BetResponse::from).toList();
 	}
 }
