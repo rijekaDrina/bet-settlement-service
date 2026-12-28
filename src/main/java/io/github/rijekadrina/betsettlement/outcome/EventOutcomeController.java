@@ -11,9 +11,9 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 class EventOutcomeController {
 
-	private final OutcomePublisher publisher;
+	private final KafkaOutcomePublisher publisher;
 
-	EventOutcomeController(OutcomePublisher publisher) {
+	EventOutcomeController(KafkaOutcomePublisher publisher) {
 		this.publisher = publisher;
 	}
 

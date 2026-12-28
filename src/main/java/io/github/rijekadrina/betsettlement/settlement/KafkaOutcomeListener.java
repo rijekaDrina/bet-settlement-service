@@ -1,40 +1,28 @@
 package io.github.rijekadrina.betsettlement.settlement;
 
-import java.util.Set;
-
-import jakarta.validation.ConstraintViolationException;
-import jakarta.validation.Validator;
+import jakarta.validation.Valid;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.kafka.annotation.KafkaListener;
-import tools.jackson.databind.json.JsonMapper;
+import org.springframework.messaging.handler.annotation.Payload;
+import org.springframework.stereotype.Component;
 
 import io.github.rijekadrina.betsettlement.bet.BetRepository;
 import io.github.rijekadrina.betsettlement.outcome.EventOutcome;
 
+@Component
+@ConditionalOnProperty(name = "app.messaging.enabled", matchIfMissing = true)
 class KafkaOutcomeListener {
 
-	private final JsonMapper json;
-	private final Validator validator;
 	private final BetRepository bets;
 	private final SettlementPublisher publisher;
 
-	KafkaOutcomeListener(JsonMapper json, Validator validator, BetRepository bets, SettlementPublisher publisher) {
-		this.json = json;
-		this.validator = validator;
+	KafkaOutcomeListener(BetRepository bets, SettlementPublisher publisher) {
 		this.bets = bets;
 		this.publisher = publisher;
 	}
 
 	@KafkaListener(topics = "event-outcomes", groupId = "bet-settlement-trigger")
-	void onOutcome(String payload) {
-		var outcome = json.readValue(payload, EventOutcome.class);
-		if (outcome == null) {
-			throw new ConstraintViolationException("Outcome must not be null", Set.of());
-		}
-		var violations = validator.validate(outcome);
-		if (!violations.isEmpty()) {
-			throw new ConstraintViolationException(violations);
-		}
-
+	void onOutcome(@Payload @Valid EventOutcome outcome) {
 		for (String betId : bets.pendingMatchWinnerIds(outcome.eventId())) {
 			publisher.publish(new SettleBetCommand(betId, outcome.eventId(), outcome.eventWinnerId()));
 		}

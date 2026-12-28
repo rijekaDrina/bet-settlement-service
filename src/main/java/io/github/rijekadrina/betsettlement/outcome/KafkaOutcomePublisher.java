@@ -13,7 +13,7 @@ import org.springframework.stereotype.Component;
 import tools.jackson.databind.json.JsonMapper;
 
 @Component
-class KafkaOutcomePublisher implements OutcomePublisher {
+class KafkaOutcomePublisher {
 
 	private static final Logger log = LoggerFactory.getLogger(KafkaOutcomePublisher.class);
 	private static final String TOPIC = "event-outcomes";
@@ -29,8 +29,7 @@ class KafkaOutcomePublisher implements OutcomePublisher {
 		this.ackTimeout = ackTimeout;
 	}
 
-	@Override
-	public boolean publishAndAwaitAck(EventOutcome outcome) {
+	boolean publishAndAwaitAck(EventOutcome outcome) {
 		String payload = json.writeValueAsString(outcome);
 		try {
 			kafka.send(TOPIC, outcome.eventId(), payload).get(ackTimeout.toMillis(), TimeUnit.MILLISECONDS);

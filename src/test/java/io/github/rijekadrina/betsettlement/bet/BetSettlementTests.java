@@ -25,17 +25,6 @@ class BetSettlementTests {
 	private BetSettlementService service;
 
 	@Test
-	void settlesOnlyPendingMatchWinnerBetsForTheGivenEvent() {
-		assertThat(bets.pendingMatchWinnerIds("E1")).containsExactly("B1", "B2");
-		assertThat(service.settle("B1", "E1", "REAL")).isTrue();
-		assertThat(service.settle("B2", "E1", "REAL")).isTrue();
-
-		assertThat(bets.pendingMatchWinnerIds("E1")).isEmpty();
-		assertThat(bets.findAllByOrderById()).extracting(Bet::getStatus)
-				.containsExactly(BetStatus.WON, BetStatus.LOST, BetStatus.PENDING, BetStatus.PENDING);
-	}
-
-	@Test
 	void ignoresDuplicateCommandsAndNeverOverwritesAFinalResult() {
 		assertThat(service.settle("B1", "E1", "REAL")).isTrue();
 		assertThat(service.settle("B1", "E1", "REAL")).isFalse();

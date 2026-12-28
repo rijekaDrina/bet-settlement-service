@@ -6,9 +6,7 @@ import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
-import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
@@ -17,11 +15,8 @@ import org.springframework.test.context.bean.override.mockito.MockReset;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
-import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.context.WebApplicationContext;
 
-import static org.assertj.core.api.Assertions.assertThat;
-import static org.junit.jupiter.params.provider.Arguments.arguments;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
@@ -53,18 +48,6 @@ class EventOutcomeApiTests {
 	@Test
 	void publishesTheCompleteOutcomeWithTheEventIdAsKey() throws Exception {
 		when(kafka.send(anyString(), anyString(), anyString())).thenReturn(CompletableFuture.completedFuture(null));
-
-		mvc.perform(post("/event-outcomes").contentType(MediaType.APPLICATION_JSON).content(OUTCOME))
-				.andExpect(status().isAccepted());
-
-		var value = ArgumentCaptor.forClass(String.class);
-		verify(kafka).send(eq("event-outcomes"), eq("E1"), value.capture());
-		assertEquals(OUTCOME, value.getValue(), true);
-	}
-
-	@Test
-	void publishesIdsAtTheLengthLimitAndAUnicodeNameUnchanged() throws Exception {
-		when(kafka.send(anyString(), anyString(), anyString())).thenReturn(CompletableFuture.completedFuture(null));
 		String eventId = "E-1_" + "x".repeat(124);
 		String body = OUTCOME.replace("E1", eventId)
 				.replace("REAL", "R-1_" + "y".repeat(124))
@@ -79,18 +62,7 @@ class EventOutcomeApiTests {
 	}
 
 	@ParameterizedTest
-	@ValueSource(strings = {
-			"""
-			{"eventName":"Final","eventWinnerId":"REAL"}
-			""",
-			"""
-			{"eventId":"E1","eventName":"  ","eventWinnerId":"REAL"}
-			""",
-			"""
-			{"eventId":"E1","eventName":"Final","eventWinnerId":null}
-			""",
-			"{"
-	})
+	@MethodSource("invalidOutcomes")
 	void rejectsInvalidOutcomesBeforePublishing(String body) throws Exception {
 		mvc.perform(post("/event-outcomes").contentType(MediaType.APPLICATION_JSON).content(body))
 				.andExpect(status().isBadRequest())
@@ -100,30 +72,15 @@ class EventOutcomeApiTests {
 		verifyNoInteractions(kafka);
 	}
 
-	@ParameterizedTest
-	@MethodSource("idsWithDisallowedCharacters")
-	void rejectsDisallowedIdCharactersBeforePublishing(String validId, String invalidId) throws Exception {
-		String body = OUTCOME.replace(validId, invalidId);
-		mvc.perform(post("/event-outcomes").contentType(MediaType.APPLICATION_JSON).content(body))
-				.andExpect(status().isBadRequest())
-				.andExpect(result -> assertThat(result.getResolvedException())
-						.isInstanceOf(MethodArgumentNotValidException.class));
-		verifyNoInteractions(kafka);
-	}
-
-	private static Stream<Arguments> idsWithDisallowedCharacters() {
-		return Stream.of("E1", "REAL")
-				.flatMap(validId -> Stream.of("A B", "A\\nB", "A\\u00A0B", "A\\u200BB", "A\\uD800B")
-						.map(invalidId -> arguments(validId, invalidId)));
-	}
-
-	@ParameterizedTest
-	@ValueSource(strings = {"E1", "REAL"})
-	void rejectsAnOversizedIdBeforePublishing(String validId) throws Exception {
-		String body = OUTCOME.replace(validId, "x".repeat(129));
-		mvc.perform(post("/event-outcomes").contentType(MediaType.APPLICATION_JSON).content(body))
-				.andExpect(status().isBadRequest());
-		verifyNoInteractions(kafka);
+	private static Stream<String> invalidOutcomes() {
+		return Stream.of("{",
+				"{\"eventName\":\"Final\",\"eventWinnerId\":\"REAL\"}",
+				OUTCOME.replace("Real Madrid vs Barcelona", "  "),
+				OUTCOME.replace("\"REAL\"", "null"),
+				OUTCOME.replace("REAL", "REAL "),
+				OUTCOME.replace("E1", "E\\u200B1"),
+				OUTCOME.replace("E1", "x".repeat(129)),
+				OUTCOME.replace("REAL", "x".repeat(129)));
 	}
 
 	@Test

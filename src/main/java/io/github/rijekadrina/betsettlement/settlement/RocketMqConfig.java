@@ -37,7 +37,12 @@ class RocketMqConfig {
 
 	@Bean(destroyMethod = "close")
 	Producer settlementProducer() throws ClientException {
-		return provider.newProducerBuilder().setClientConfiguration(config).setTopics(TOPIC).build();
+		// Let Kafka handle retries instead of multiplying them inside each send.
+		return provider.newProducerBuilder()
+				.setClientConfiguration(config)
+				.setTopics(TOPIC)
+				.setMaxAttempts(1)
+				.build();
 	}
 
 	@Bean
