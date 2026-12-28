@@ -1,21 +1,21 @@
 # Bet Settlement Service
 
-The service publishes sports results to Kafka (`event-outcomes`). A Kafka listener finds pending match-winner bets for the event and sends one command per bet to RocketMQ (`bet-settlements`). A RocketMQ consumer compares each selection with the winner and updates the bet in H2.
+A Java 25 and Spring Boot 4 application that settles sports bets using Kafka, RocketMQ and an in-memory H2 database.
 
 ## Run with Docker
 
-Use Docker Engine 25 or newer with Linux containers and Docker Compose 2.20.2 or newer. Ports 8080, 8081 and 9092 must be free.
+Use Docker Engine 25+ with Linux containers and Docker Compose 2.20.2+. Ports 8080, 8081 and 9092 must be free. Docker builds the application, so you don't need a local JDK.
 
 ```sh
 docker compose up --build -d --wait
-docker compose ps
+docker compose ps -a
 ```
 
-The application listens on `localhost:8080`, Kafka on `localhost:9092` and the RocketMQ gRPC proxy on `localhost:8081`. The `rocketmq-init` container creates the topic and consumer group, then exits with code 0.
+The `rocketmq-init` container creates the RocketMQ topic and consumer group, then exits with code 0. The other five services keep running.
 
-Open [GET /bets](http://localhost:8080/bets) to see the four initial bets. All start as `PENDING`.
+Open [GET /bets](http://localhost:8080/bets). All four bets start as `PENDING`.
 
-## Publish an outcome
+## Publish a result
 
 ```sh
 curl -i http://localhost:8080/event-outcomes \
@@ -23,21 +23,19 @@ curl -i http://localhost:8080/event-outcomes \
   -d '{"eventId":"E1","eventName":"Real Madrid vs Barcelona","eventWinnerId":"REAL"}'
 ```
 
-In PowerShell:
+PowerShell:
 
 ```powershell
 Invoke-WebRequest -UseBasicParsing -Method Post -Uri http://localhost:8080/event-outcomes -ContentType 'application/json' -Body '{"eventId":"E1","eventName":"Real Madrid vs Barcelona","eventWinnerId":"REAL"}'
 ```
 
-- `202 Accepted`: Kafka acknowledged the JSON record on `event-outcomes`, keyed by `eventId`. This does not mean any bets have been settled.
-- `400 Bad Request`: malformed JSON or invalid fields. All three fields are required. `eventId` and `eventWinnerId` must be 1 to 128 characters long and contain only ASCII letters, digits, `_` and `-`. `eventName` must be nonblank, at most 256 characters long, and may contain Unicode.
-- `503 Service Unavailable`: publication was not confirmed. A timeout does not rule out delivery, so retrying can publish a duplicate.
+- `202 Accepted`: Kafka acknowledged the result. Settlement happens asynchronously.
+- `400 Bad Request`: check the JSON and all three required fields. IDs must contain 1–128 characters: ASCII letters, digits, `_` or `-`. The event name must be nonblank and at most 256 characters long.
+- `503 Service Unavailable`: the application could not confirm publication. The result may still arrive, so retrying can produce a duplicate.
 
-The API returns `application/problem+json` for these `400` and `503` responses. The `detail` field describes the problem.
+For `400` and `503`, see `detail` in the `application/problem+json` response.
 
-## Check settlement
-
-Refresh [GET /bets](http://localhost:8080/bets) after a few seconds. For the example above, expect:
+Refresh [GET /bets](http://localhost:8080/bets) after a few seconds:
 
 | Bet | Event | Market | Selection | Status |
 | --- | --- | --- | --- | --- |
@@ -46,33 +44,33 @@ Refresh [GET /bets](http://localhost:8080/bets) after a few seconds. For the exa
 | B3 | E2 | MATCH_WINNER | ARSENAL | PENDING |
 | B4 | E1 | MOST_CORNERS | BARCA | PENDING |
 
-`selectedWinnerId` is the player's pick; `eventWinnerId` is the actual winner of the event. B3 belongs to another event. A match result cannot determine who won the most corners, so B4 stays pending. The service records wins and losses, not payouts.
+B3 belongs to another event. B4 depends on corner counts, not the match winner.
 
-The demo assumes one final result per event. A conditional database update prevents a second delivery from changing a settled bet. Conflicting results and corrections are not supported. H2 resets when the app stops, but broker data can outlive it. To start fresh, run `docker compose down -v` before starting the stack again.
+H2 resets when the application stops, but broker data can persist. To start fresh, run `docker compose down -v` before starting the stack again.
 
-If a command cannot be published to RocketMQ, the Kafka listener keeps retrying the outcome, with a 2-second pause between attempts, and does not commit its offset. Later outcomes in the same partition wait, and a retry can send duplicate commands. Invalid records are logged and skipped. Other unexpected errors are skipped after a limited number of retries, so delivery is not guaranteed in every case.
+## Project structure
 
-To inspect Kafka records from the beginning of the topic, run the following command and stop it with Ctrl+C:
+- `outcome` validates HTTP requests and publishes the result to Kafka (`event-outcomes`), keyed by `eventId`.
+- `settlement` reads Kafka results, sends one RocketMQ command per eligible bet (`bet-settlements`) and consumes those commands.
+- `bet` compares the player's `selectedWinnerId` with the actual `eventWinnerId`, updates H2 and serves `GET /bets`.
 
-```sh
-docker compose exec kafka /opt/kafka/bin/kafka-console-consumer.sh --bootstrap-server kafka:29092 --topic event-outcomes --from-beginning --formatter-property print.key=true
-```
+## Design decisions and limits
 
-## Run the application locally
+- **One final result per event.** The service assumes a single winner. It does not resolve conflicting results or corrections. It records wins and losses, not payouts.
+- **Duplicate delivery.** A conditional update changes only a pending match-winner bet for the same event. Concurrent deliveries cannot overwrite a settled bet.
+- **Failed sends.** If a send to RocketMQ fails, the Kafka listener waits two seconds before retrying the outcome without committing its offset. Later records in that partition wait. Retries can repeat earlier commands. Invalid Kafka records are logged and skipped. Other errors can cause a record to be skipped after limited retries.
+- **Local development.** A separate RocketMQ proxy lets the application connect from Docker or the host without changing broker addresses.
 
-With JDK 25 and Docker, start only the infrastructure, then run the application from your IDE or the Maven Wrapper. Stop the full stack first if it is running.
+## Local development and tests
+
+With JDK 25, use `./mvnw` or `.\mvnw.cmd` in PowerShell. Stop the full stack before running the application locally.
 
 ```sh
 docker compose up -d --wait kafka proxy
 ./mvnw spring-boot:run
 ```
 
-In PowerShell, use `.\mvnw.cmd` instead of `./mvnw`. To inspect H2 locally, pass `--spring.h2.console.enabled=true` as a program argument in the IDE. Open `http://localhost:8080/h2-console/` and connect to `jdbc:h2:mem:bets` as `sa` with a blank password. The database resets when the application stops.
+- `./mvnw verify` runs the API, messaging and database tests without Docker.
+- `./mvnw -Dtest=SettlementIT test` builds a separate Compose stack, posts the example once, checks all four bets and removes the stack. Free the three ports first. CI runs both commands.
 
-## Build and test
-
-Run `./mvnw verify` (PowerShell: `.\mvnw.cmd verify`) with JDK 25. These tests cover the HTTP API, message handling, retries and concurrent settlement without Docker.
-
-To run the end-to-end test used in CI, free ports 8080, 8081 and 9092 and run `./mvnw -Dtest=SettlementIT test` (PowerShell: `.\mvnw.cmd -Dtest=SettlementIT test`). It builds and starts a separate Compose stack, publishes the example outcome once, checks all four bets via `GET /bets` and removes the stack.
-
-If the test is interrupted, run `docker compose ls -a` to find its `settlement-it-...` project. From the repository root, run `docker compose -p <project> down -v --rmi local` with that exact project name.
+If interrupted, find the test's `settlement-it-...` project with `docker compose ls -a`. From the repository root, run `docker compose -p <project> down -v --rmi local` with that exact name.
