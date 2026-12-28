@@ -1,6 +1,6 @@
 # Bet Settlement Service
 
-A Java 25 and Spring Boot 4 service that turns one match result into one settlement command per eligible bet.
+This Java 25 and Spring Boot 4 service accepts match results over HTTP and settles pending bets on the match winner.
 
 ```text
 POST /event-outcomes → Kafka: event-outcomes → find pending MATCH_WINNER bets in H2
@@ -10,7 +10,7 @@ GET /bets            ← H2: WON or LOST       ← RocketMQ: bet-settlements
 
 ## Run with Docker
 
-Use Docker Engine 25+ with Linux containers and Compose 2.20.2+. Free ports 8080, 8081 and 9092. Docker builds the app; no local JDK is needed.
+You need Docker Engine 25+ with Linux containers and Compose 2.20.2+. Ports 8080, 8081 and 9092 must be available. Docker builds the app, so you don't need a local JDK. The examples use Bash (Git Bash or WSL on Windows).
 
 ```sh
 docker compose up --build -d --wait
@@ -38,19 +38,38 @@ curl -i http://localhost:8080/event-outcomes \
 
 B3 is for a different match. B4 stays pending because the match result says nothing about corners. Repeat the POST: the table should stay the same.
 
-For a clean run, use `docker compose down -v` before starting again. Restarting just the app clears H2 but leaves the broker offsets intact.
+To start over, run `docker compose down -v` and start the stack again. Restarting only the app resets H2 but not the broker offsets, so POST the result again.
 
-## Settlement and recovery
+## Code structure
 
-- `selectedWinnerId` is the player's pick. `eventWinnerId` is the actual winner. IDs are case-sensitive. The service assumes one valid final result per event and does not handle corrections or payouts.
-- All three fields are required. IDs must match `[A-Za-z0-9_-]{1,128}` and the event name must be nonblank and at most 256 characters. Invalid requests return `400`.
-- `503` means the API could not confirm publication to Kafka. The result may still arrive. A retry can produce duplicate commands, but the database only updates matching `PENDING` bets.
-- If a bet lookup or RocketMQ send fails, the Kafka listener retries after 1, 2 and 4 seconds. Each attempt selects only bets still pending. Later records in that partition wait.
-- After the last failure, Kafka must confirm the write to `event-outcomes-dlt` before processing moves on. Malformed outcomes go there directly. To replay, fix the cause and POST the valid result again.
+- `outcome` validates the request and publishes the result to Kafka, keyed by `eventId`.
+- `settlement` finds pending match-winner bets, sends one RocketMQ command per bet and consumes the commands.
+- `bet` compares the player's pick with the actual winner, updates H2 and serves `GET /bets`.
+
+The bet's “Event Winner ID” is stored as `selectedWinnerId` to distinguish it from `eventWinnerId`, the actual winner in the result.
+
+## Rules and limits
+
+- Only `MATCH_WINNER` bets are settled. The service assumes one final result per event. Corrections and payouts are out of scope.
+- All three request fields are required. IDs are case-sensitive and must match `[A-Za-z0-9_-]{1,128}`. The event name must be nonblank and at most 256 characters. Invalid requests return `400`.
+- `503` means the API could not confirm publication to Kafka. The result may still arrive. Retrying is safe because the database only updates matching `PENDING` bets.
+
+## Recovery
+
+If a bet lookup or RocketMQ send fails, the Kafka listener retries after 1, 2, 4, 8 and 16 seconds. The RocketMQ producer does not retry separately. Later results in the same partition wait for up to 31 seconds of backoff plus processing time.
+
+After the last failure, the listener sends the original result to the dead-letter topic `event-outcomes-dlt` and waits for Kafka to confirm the write. Invalid Kafka messages go there without retries. To inspect the topic:
+
+```sh
+docker compose exec -T kafka /opt/kafka/bin/kafka-console-consumer.sh \
+  --bootstrap-server kafka:29092 --topic event-outcomes-dlt --from-beginning --timeout-ms 5000
+```
+
+There is no automatic replay. Fix the cause and POST the valid result again. Only bets still pending will be processed.
 
 ## Local development and tests
 
-With JDK 25, stop the full stack and run just the brokers in Docker:
+To run the app on the host, install JDK 25. Stop the full stack with `docker compose down`, then start only the brokers:
 
 ```sh
 docker compose up -d --wait kafka proxy
