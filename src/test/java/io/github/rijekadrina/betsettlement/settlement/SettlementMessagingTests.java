@@ -69,16 +69,25 @@ class SettlementMessagingTests {
 	}
 
 	@Test
-	void propagatesAPartialPublicationFailureToKafka() {
+	void replayAfterPartialFailureOnlyPublishesTheRemainingPendingBet() {
+		var rocket = new RocketMqSettlementListener(json, validator, service);
 		List<String> attempted = new ArrayList<>();
 		var kafka = new KafkaOutcomeListener(json, validator, bets, command -> {
 			attempted.add(command.betId());
-			if (command.betId().equals("B2")) {
+			if (attempted.size() == 2) {
 				throw new IllegalStateException("broker unavailable");
 			}
+			var result = rocket.consume(message(json.writeValueAsString(command)));
+			assertThat(result).isEqualTo(ConsumeResult.SUCCESS);
 		});
+
 		assertThatThrownBy(() -> kafka.onOutcome(OUTCOME)).hasMessage("broker unavailable");
-		assertThat(attempted).containsExactly("B1", "B2");
+		assertThat(bets.pendingMatchWinnerIds("E1")).containsExactly("B2");
+
+		kafka.onOutcome(OUTCOME);
+		assertThat(attempted).containsExactly("B1", "B2", "B2");
+		assertThat(bets.findAllByOrderById()).extracting(Bet::getStatus)
+				.containsExactly(BetStatus.WON, BetStatus.LOST, BetStatus.PENDING, BetStatus.PENDING);
 	}
 
 	@Test
