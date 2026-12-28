@@ -1,6 +1,12 @@
 # Bet Settlement Service
 
-A Java 25 and Spring Boot 4 application that settles sports bets using Kafka, RocketMQ and an in-memory H2 database.
+A Java 25 and Spring Boot 4 service that settles match-winner bets. One match result goes to Kafka. Each eligible bet gets its own RocketMQ command.
+
+```text
+POST /event-outcomes → Kafka: event-outcomes → find pending MATCH_WINNER bets in H2
+                                                         ↓ one command per bet
+GET /bets            ← H2: WON or LOST       ← RocketMQ: bet-settlements
+```
 
 ## Run with Docker
 
@@ -13,7 +19,11 @@ docker compose ps -a
 
 The `rocketmq-init` container creates the RocketMQ topic and consumer group, then exits with code 0. The other five services keep running.
 
-Open [GET /bets](http://localhost:8080/bets). All four bets start as `PENDING`.
+Check the four seeded bets. All should be `PENDING`:
+
+```sh
+curl -sS http://localhost:8080/bets
+```
 
 ## Publish a result
 
@@ -35,7 +45,7 @@ Invoke-WebRequest -UseBasicParsing -Method Post -Uri http://localhost:8080/event
 
 For `400` and `503`, see `detail` in the `application/problem+json` response.
 
-Refresh [GET /bets](http://localhost:8080/bets) after a few seconds:
+Run [GET /bets](http://localhost:8080/bets) again after a few seconds. `eventWinnerId` is the actual winner; `selectedWinnerId` is the player's pick.
 
 | Bet | Event | Market | Selection | Status |
 | --- | --- | --- | --- | --- |
@@ -46,7 +56,15 @@ Refresh [GET /bets](http://localhost:8080/bets) after a few seconds:
 
 B3 belongs to another event. B4 depends on corner counts, not the match winner.
 
-H2 resets when the application stops, but broker data can persist. To start fresh, run `docker compose down -v` before starting the stack again.
+## Check replay and reset the demo
+
+Repeat the same POST, then try it with `eventId` changed to `E99`. Both requests should return `202`. Run `GET /bets` again: the four rows should still match the table. The first event has no eligible bets left; the second has none in the seed data.
+
+To start fresh, stop the stack and remove its volumes before running the startup command again. Restarting only the application resets H2 but not the broker offsets.
+
+```sh
+docker compose down -v
+```
 
 ## Project structure
 
@@ -56,9 +74,10 @@ H2 resets when the application stops, but broker data can persist. To start fres
 
 ## Design decisions and limits
 
-- **One final result per event.** The service assumes a single winner. It does not resolve conflicting results or corrections. It records wins and losses, not payouts.
-- **Duplicate delivery.** A conditional update changes only a pending match-winner bet for the same event. Concurrent deliveries cannot overwrite a settled bet.
-- **Failed sends.** If a send to RocketMQ fails, the Kafka listener waits two seconds before retrying the outcome without committing its offset. Later records in that partition wait. Retries can repeat earlier commands. Invalid Kafka records are logged and skipped. Other errors can cause a record to be skipped after limited retries.
+- **One final result per event.** IDs are case-sensitive. The sender must supply a valid winner for the event; the service has no participant catalogue. Corrections, conflicting results and payouts are out of scope.
+- **Duplicate delivery.** A retry can send the same command twice. The database update checks the bet ID, event ID, `MATCH_WINNER` market and `PENDING` status together. Only the first update can change the bet.
+- **Retries.** If a database lookup or RocketMQ send fails, the Kafka listener retries the outcome after 1, 2 and 4 seconds. Each attempt looks up pending bets again. Later records in the partition wait.
+- **Dead letters.** Invalid records go straight to `event-outcomes-dlt`. If retries run out, the original outcome goes there too. The listener waits for Kafka to confirm the dead-letter write before moving on. Replay is manual: fix the cause and POST the valid outcome again.
 - **Local development.** A separate RocketMQ proxy lets the application connect from Docker or the host without changing broker addresses.
 
 ## Local development and tests
