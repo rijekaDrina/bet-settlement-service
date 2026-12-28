@@ -10,8 +10,11 @@ import jakarta.validation.Validator;
 import org.apache.rocketmq.client.apis.consumer.ConsumeResult;
 import org.apache.rocketmq.client.apis.message.MessageView;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -90,6 +93,15 @@ class SettlementMessagingTests {
 				{"betId":"B1","eventId":"E1"}
 				"""))).isEqualTo(ConsumeResult.FAILURE);
 		assertThat(bets.pendingMatchWinnerIds("E1")).containsExactly("B1", "B2");
+	}
+
+	@Test
+	@ExtendWith(OutputCaptureExtension.class)
+	void rejectsMalformedCommandsWithoutLoggingTheirContents(CapturedOutput output) {
+		var rocket = new RocketMqSettlementListener(json, validator, service);
+		assertThat(rocket.consume(message("PRIVATE_PAYLOAD"))).isEqualTo(ConsumeResult.FAILURE);
+		assertThat(rocket.consume(message("null"))).isEqualTo(ConsumeResult.FAILURE);
+		assertThat(output).contains("Invalid settlement command").doesNotContain("PRIVATE_PAYLOAD");
 	}
 
 	@Test
